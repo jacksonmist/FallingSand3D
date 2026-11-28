@@ -1,4 +1,6 @@
 import * as THREE from './js/three.module.js';
+import {VoxelChunk} from "./js/VoxelChunk.js";
+import {OrbitControls} from "./js/OrbitControls.js";
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(
@@ -13,13 +15,16 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setAnimationLoop(animate);
 document.body.appendChild(renderer.domElement);
 
-camera.position.set(15, 12, 25);
-camera.lookAt(5, 4, 5);
+// Adds some controls that orbit the camera around some point with the mouse.
+const controls = new OrbitControls(camera, renderer.domElement);
+camera.position.set(10, 10, 15);
 
 const clock = new THREE.Clock();
 const tickRate = 5.0; // Amount of simulation ticks per second
 let accumulator = 0.0;
 let tick = 0;
+let simPaused = false;
+let simShouldStep = false;
 
 const SIZE = 10;
 const grid = new Uint8Array(SIZE ** 3);
@@ -44,44 +49,49 @@ let diagIdx = 0;
 const diagDX = [0, 1, 1, 1, 0, -1, -1, -1];
 const diagDZ = [1, 1, 0, -1, -1, -1, 0, 1];
 
-const cubeGeometry = new THREE.BoxGeometry(1, 1, 1);
-const sandMaterial = new THREE.MeshBasicMaterial( {color: 0xC2B280} );
+// VoxelChunk renderer setup
 
-// TEMPORARY RENDERER
-const cubes = new Map();
-function renderCube(x, y, z) {
-  const key = `${x},${y},${z}`;
-  if (cubes.has(key)) return; // already rendered
+const loader = new THREE.FileLoader();
+const voxelMat = new THREE.ShaderMaterial({
+    vertexShader: await loader.loadAsync("./glsl/instanceVertex.vs.glsl"),
+    fragmentShader: await loader.loadAsync("./glsl/instanceFragment.fs.glsl")
+})
 
-  const mesh = new THREE.Mesh(cubeGeometry, sandMaterial);
-  mesh.position.set(x, y, z);
-  scene.add(mesh);
-  cubes.set(key, mesh);
+const chunk = new VoxelChunk(voxelMat, SIZE, SIZE, SIZE);
+
+const colorSand = new THREE.Color(0.90, 0.85, 0.66);
+const colorWhite = new THREE.Color(1.0, 1.0, 1.0);
+
+function color(id) {
+    if (id === SAND) return colorSand;
+    return colorWhite;
 }
 
-function deRenderCube(x, y, z) {
-  const key = `${x},${y},${z}`;
-  const mesh = cubes.get(key);
-  if (!mesh) return;
+for (let i = 0; i < grid.length; i++) chunk.setVoxelIndex(i, grid[i]);
+chunk.computeVisibleFaces();
+chunk.constructMesh(color);
 
-  scene.remove(mesh);
-  cubes.delete(key);
-}
+scene.add(chunk.mesh);
 
-for (let i = 0; i < grid.length; i++){
-	if (grid[i] !== AIR){
-		const pos = gridPos(i);
-		renderCube(pos.x, pos.y, pos.z);
-	}
-}
-// TEMPORARY RENDERER
+// Some debug controls.
+window.addEventListener("keyup", (event) => {
+    if (event.key === "w") voxelMat.wireframe = !voxelMat.wireframe;
+    if (event.key === "e") simPaused = !simPaused;
+    if (event.key === "s") simShouldStep = true;
+});
+
+// VoxelChunk renderer setup end
 
 function animate(time){
-	accumulator += clock.getDelta();
-	if (accumulator >= (1.0 / tickRate)) {
+    controls.update();
+
+	if (!simPaused) accumulator += clock.getDelta();
+	if (accumulator >= (1.0 / tickRate) || simShouldStep) {
 		accumulator = 0;
+        simShouldStep = false;
 		updateSimulation(time);
 	}
+
 	renderer.render(scene, camera);
 }
 
@@ -92,12 +102,18 @@ function updateSimulation(time){
 		for (let x = 0; x < SIZE; x++){
 			for (let z = 0; z < SIZE; z++){
 				const i = idx(x, y, z);
-				if (grid[i] != AIR){
+				if (grid[i] !== AIR){
 					updateGrains(i);
 				}
 			}
 		}
 	}
+
+    // Recomputing all of this on every simulation tick is not always required and this could be more efficient, but it
+    // works fine.
+    for (let i = 0; i < grid.length; i++) chunk.setVoxelIndex(i, grid[i]);
+    chunk.computeVisibleFaces();
+    chunk.constructMesh(color);
 }
 
 function updateGrains(currIdx){
@@ -112,7 +128,7 @@ function updateSand(currIdx){
 	const startPos = gridPos(currIdx);
 	let nx = startPos.x, ny = startPos.y, nz = startPos.z;
 	let moved = false;
-	if (startPos.y == 0) {
+	if (startPos.y === 0) {
 		return;
 	}
 	const down = currIdx - SIZE;
@@ -128,7 +144,9 @@ function updateSand(currIdx){
 			}
 			const dx = startPos.x + diagDX[j], dy = startPos.y - 1, dz = startPos.z + diagDZ[j];
 			if (grid[idx(dx, dy, dz)] === AIR && checkValidPosition(dx, dy, dz)){
-				nx = dx, ny = dy, nz = dz;
+				nx = dx;
+                ny = dy;
+                nz = dz;
 				moved = true;
 				break;
 			}
@@ -138,8 +156,6 @@ function updateSand(currIdx){
 	if (moved){
 		grid[currIdx] = AIR;
 		grid[idx(nx, ny, nz)] = SAND;
-		deRenderCube(startPos.x, startPos.y, startPos.z);
-		renderCube(nx, ny, nz);
 	}
 }
 

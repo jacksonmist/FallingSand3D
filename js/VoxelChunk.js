@@ -114,10 +114,10 @@ export class VoxelChunk {
     //  be significantly more complicated, and this isn't really a performance bottleneck.
     computeVisibleFaces() {
         for (let x = 0; x < this.spanX; x++)
-            for (let y = 0; y < this.spanY; y++)
-                for (let z = 0; z < this.spanZ; z++) {
-                    this.updateVoxelFaces(x, y, z);
-                }
+        for (let y = 0; y < this.spanY; y++)
+        for (let z = 0; z < this.spanZ; z++) {
+            this.updateVoxelFaces(x, y, z);
+        }
     }
 
     // Update the faces of a single voxel. Does nothing if target voxel coordinate is not within the chunk. Does NOT
@@ -127,6 +127,9 @@ export class VoxelChunk {
         if (oi < 0 || oi >= this.size) return;
         let voxel = this.voxels[oi];
         if (voxel === 0) return;
+
+        // Clear all faces before setting them.
+        voxel &= ~VoxelChunk.#BITMASK_FACES;
 
         // Below is essentially a manual loop unrolling. We check each adjacent space. If out of bounds or the voxel
         // there is empty, turn on the face.
