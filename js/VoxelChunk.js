@@ -44,7 +44,7 @@ export class VoxelChunk {
     ]);
 
     static #BITMASK_FACES = 0b111111_0000000000;
-    static #BITMASK_ID = 0b00000_11111111111111;
+    static #BITMASK_ID = 0b00000_1111111111;
     static #FACE_PX = 0b100000_0000000000;
     static #FACE_NX = 0b010000_0000000000;
     static #FACE_PY = 0b001000_0000000000;

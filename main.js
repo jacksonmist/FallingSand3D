@@ -33,6 +33,10 @@ const gridPos = (i) => new THREE.Vector3(i % SIZE, Math.floor(i / SIZE) % SIZE, 
 
 const AIR = 0;
 const SAND = 1;
+const STONE = 2;
+const WOOD = 3;
+const FIRE = 4;
+const FIRE_ACTIVE_CHANCE = 0.5;
 
 grid[idx(4, 9, 4)] = SAND;
 grid[idx(4, 8, 4)] = SAND;
@@ -44,6 +48,7 @@ grid[idx(4, 3, 4)] = SAND;
 grid[idx(4, 2, 4)] = SAND;
 grid[idx(4, 1, 4)] = SAND;
 grid[idx(4, 0, 4)] = SAND;
+grid[idx(4, 9, 5)] = STONE;
 
 let diagIdx = 0;
 const diagDX = [0, 1, 1, 1, 0, -1, -1, -1];
@@ -60,10 +65,16 @@ const voxelMat = new THREE.ShaderMaterial({
 const chunk = new VoxelChunk(voxelMat, SIZE, SIZE, SIZE);
 
 const colorSand = new THREE.Color(0.90, 0.85, 0.66);
+const colorStone = new THREE.Color(0.61, 0.61, 0.61);
+const colorWood = new THREE.Color(0.36, 0.22, 0.11);
+const colorFire = new THREE.Color(0.99, 0.43, 0.09);
 const colorWhite = new THREE.Color(1.0, 1.0, 1.0);
 
 function color(id) {
     if (id === SAND) return colorSand;
+	if (id === STONE) return colorStone;
+	if (id === WOOD) return colorWood;
+	if (id === FIRE) return colorFire;
     return colorWhite;
 }
 
@@ -120,7 +131,13 @@ function updateGrains(currIdx){
 	switch (grid[currIdx]) {
 		case SAND:
 			updateSand(currIdx);
-			break
+			break;
+		case STONE:
+			updateStone(currIdx);
+			break;
+		case FIRE:
+			updateFire(currIdx);
+			break;
 	}
 }
 
@@ -132,7 +149,7 @@ function updateSand(currIdx){
 		return;
 	}
 	const down = currIdx - SIZE;
-	if (grid[down] === AIR){
+	if (grid[down] === AIR || grid[down] === FIRE){
 		ny -= 1;
 		moved = true;
 	}
@@ -143,7 +160,7 @@ function updateSand(currIdx){
 				j = 0;
 			}
 			const dx = startPos.x + diagDX[j], dy = startPos.y - 1, dz = startPos.z + diagDZ[j];
-			if (grid[idx(dx, dy, dz)] === AIR && checkValidPosition(dx, dy, dz)){
+			if (checkValidPosition(dx, dy, dz) && grid[idx(dx, dy, dz)] === AIR){
 				nx = dx;
                 ny = dy;
                 nz = dz;
@@ -153,10 +170,103 @@ function updateSand(currIdx){
 			j++;
 		}
 	}
+
 	if (moved){
 		grid[currIdx] = AIR;
 		grid[idx(nx, ny, nz)] = SAND;
 	}
+}
+
+function updateStone(currIdx) {
+	const startPos = gridPos(currIdx);
+	let nx = startPos.x, ny = startPos.y, nz = startPos.z;
+	let moved = false;
+	if (startPos.y === 0) {
+		return;
+	}
+	const down = currIdx - SIZE;
+
+	if (grid[down] === FIRE) grid[down] = AIR;
+	let swap = grid[down];
+
+	if (grid[down] !== STONE) {
+		ny -= 1;
+		moved = true;
+	}
+	if (moved) {
+		grid[currIdx] = swap;
+		grid[idx(nx, ny, nz)] = STONE;
+	}
+}
+
+function updateFire(currIdx) {
+	const startPos = gridPos(currIdx);
+	let nx = startPos.x, ny = startPos.y, nz = startPos.z;
+	let moved = false;
+	let stopped = false;
+	const down = currIdx - SIZE;
+	const active = Math.random() < FIRE_ACTIVE_CHANCE;
+	if (startPos.y === 0) {
+		if (active){
+			grid[currIdx] = AIR;
+			return;
+		}
+		stopped = true;
+	}
+
+	if (!stopped && grid[down] === AIR) {
+		ny -= 1;
+		moved = true;
+	}
+	else if (!stopped && grid[down] !== AIR) {
+		let j = diagIdx;
+		for (let i = 0; i < 8; i++){
+			if (j === 8){
+				j = 0;
+			}
+			const dx = startPos.x + diagDX[j], dy = startPos.y - 1, dz = startPos.z + diagDZ[j];
+			if (checkValidPosition(dx, dy, dz) && grid[idx(dx, dy, dz)] === AIR){
+				nx = dx;
+                ny = dy;
+                nz = dz;
+				moved = true;
+				break;
+			}
+			j++;
+		}
+	}
+
+	
+
+	if (moved) {
+		grid[currIdx] = AIR;
+		grid[idx(nx, ny, nz)] = FIRE;
+	}
+
+	if (!active) return;
+
+	const neighbors = getNeighbors(nx, ny, nz);
+	for (let i = 0; i < neighbors.length(); i++){
+		if (grid[neighbors[i]] === WOOD) {
+			grid[neighbors[i]] = FIRE;
+		}
+	}
+}
+
+function getNeighbors(px, py, pz) {
+	const neighbors = [];
+
+	for (let x = -1; x < 2; x++){
+		for (let y = -1; y < 2; y++){
+			for (let z = -1; z < 2; z++){
+				if (x === 0 && y === 0 && z === 0) continue;
+				const nx = px + x, ny = py + y, nz = pz + z;
+				if (checkValidPosition(nx, ny, nz)) neighbors.push(idx(nx, ny, nz));
+			}
+		}
+	}
+
+	return neighbors;
 }
 
 function checkValidPosition(x, y, z){
