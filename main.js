@@ -12,35 +12,42 @@ const camera = new THREE.PerspectiveCamera(
 
 const renderer = new THREE.WebGLRenderer();
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setAnimationLoop(animate);
 document.body.appendChild(renderer.domElement);
 
-// Adds some controls that orbit the camera around some point with the mouse.
-const controls = new OrbitControls(camera, renderer.domElement);
-camera.position.set(10, 10, 15);
-
 const clock = new THREE.Clock();
-const tickRate = 5.0; // Amount of simulation ticks per second
+const tickRate = 24.0; // Amount of simulation ticks per second
 let accumulator = 0.0;
 let tick = 0;
 let simPaused = false;
 let simShouldStep = false;
 
-const SIZE = 10;
+const SIZE = 50;
 const grid = new Uint8Array(SIZE ** 3);
 const moved = new Uint8Array(SIZE ** 3);
 const idx = (x, y, z) => x + (y * SIZE )+ (z * SIZE * SIZE);
-const gridPos = (i) => new THREE.Vector3(i % SIZE, Math.floor(i / SIZE) % SIZE, Math.floor(i / (SIZE * SIZE)));
+let simChanged = true;
+
+// Adds some controls that orbit the camera around some point with the mouse.
+const controls = new OrbitControls(camera, renderer.domElement);
+camera.position.set(SIZE, SIZE, SIZE + 5);
+
+const bounds = new THREE.Box3(
+	new THREE.Vector3(-SIZE / 2, -SIZE / 2, -SIZE / 2),
+	new THREE.Vector3(SIZE / 2, SIZE / 2, SIZE / 2),
+);
+
+scene.add(new THREE.Box3Helper(bounds, 0xFFFFFF));
 
 const AIR = 0;
 const SAND = 1;
 const STONE = 2;
 const WOOD = 3;
 const FIRE = 4;
-const FIRE_ACTIVE_CHANCE = 0.5;
+const FIRE_BURNOUT_CHANCE = 0.25;
+const FIRE_SPREAD_CHANCE = 0.5
 
-grid[idx(4, 9, 4)] = SAND;
-grid[idx(4, 8, 4)] = SAND;
+grid[idx(4, SIZE - 1, 4)] = SAND;
+grid[idx(4, SIZE - 2, 4)] = SAND;
 grid[idx(4, 7, 4)] = SAND;
 grid[idx(4, 6, 4)] = SAND;
 grid[idx(4, 5, 4)] = SAND;
@@ -85,6 +92,8 @@ chunk.constructMesh(color);
 
 scene.add(chunk.mesh);
 
+renderer.setAnimationLoop(animate);
+
 // Some debug controls.
 window.addEventListener("keyup", (event) => {
     if (event.key === "w") voxelMat.wireframe = !voxelMat.wireframe;
@@ -103,6 +112,7 @@ function animate(time){
         simShouldStep = false;
 		updateSimulation(time);
 	}
+	if (simChanged) rebuildMesh();
 
 	renderer.render(scene, camera);
 }
@@ -112,8 +122,8 @@ function updateSimulation(time){
 	diagIdx = Math.floor(Math.random() * 8);
 	moved.fill(0);
 	for (let y = 0; y < SIZE; y++){
-		for (let x = 0; x < SIZE; x++){
-			for (let z = 0; z < SIZE; z++){
+		for (let z = 0; z < SIZE; z++){
+			for (let x = 0; x < SIZE; x++){
 				const i = idx(x, y, z);
 				if (grid[i] !== AIR){
 					updateGrains(i);
@@ -121,12 +131,13 @@ function updateSimulation(time){
 			}
 		}
 	}
+}
 
-    // Recomputing all of this on every simulation tick is not always required and this could be more efficient, but it
-    // works fine.
-    for (let i = 0; i < grid.length; i++) chunk.setVoxelIndex(i, grid[i]);
-    chunk.computeVisibleFaces();
+function rebuildMesh() {
+	for (let i = 0; i < grid.length; i++) chunk.setVoxelIndex(i, grid[i]);
+	chunk.computeVisibleFaces();
     chunk.constructMesh(color);
+	simChanged = false;
 }
 
 function updateGrains(currIdx){
@@ -144,10 +155,12 @@ function updateGrains(currIdx){
 }
 
 function updateSand(currIdx){
-	const startPos = gridPos(currIdx);
-	let nx = startPos.x, ny = startPos.y, nz = startPos.z;
+	const x = currIdx % SIZE;
+	const y = Math.floor(currIdx / SIZE) % SIZE;
+	const z = Math.floor(currIdx / (SIZE * SIZE));
+	let nx = x, ny = y, nz = z;
 	let moved = false;
-	if (startPos.y === 0) {
+	if (y === 0) {
 		return;
 	}
 	const down = currIdx - SIZE;
@@ -161,7 +174,7 @@ function updateSand(currIdx){
 			if (j === 8){
 				j = 0;
 			}
-			const dx = startPos.x + diagDX[j], dy = startPos.y - 1, dz = startPos.z + diagDZ[j];
+			const dx = x + diagDX[j], dy = y - 1, dz = z + diagDZ[j];
 			if (checkValidPosition(dx, dy, dz) && grid[idx(dx, dy, dz)] === AIR){
 				nx = dx;
                 ny = dy;
@@ -176,14 +189,17 @@ function updateSand(currIdx){
 	if (moved){
 		grid[currIdx] = AIR;
 		grid[idx(nx, ny, nz)] = SAND;
+		simChanged = true;
 	}
 }
 
 function updateStone(currIdx) {
-	const startPos = gridPos(currIdx);
-	let nx = startPos.x, ny = startPos.y, nz = startPos.z;
+	const x = currIdx % SIZE;
+	const y = Math.floor(currIdx / SIZE) % SIZE;
+	const z = Math.floor(currIdx / (SIZE * SIZE));
+	let nx = x, ny = y, nz = z;
 	let moved = false;
-	if (startPos.y === 0) {
+	if (y === 0) {
 		return;
 	}
 	const down = currIdx - SIZE;
@@ -198,19 +214,22 @@ function updateStone(currIdx) {
 	if (moved) {
 		grid[currIdx] = swap;
 		grid[idx(nx, ny, nz)] = STONE;
+		simChanged = true;
 	}
 }
 
 function updateFire(currIdx) {
 	if (moved[currIdx]) return;
-	const startPos = gridPos(currIdx);
-	let nx = startPos.x, ny = startPos.y, nz = startPos.z;
+	const x = currIdx % SIZE;
+	const y = Math.floor(currIdx / SIZE) % SIZE;
+	const z = Math.floor(currIdx / (SIZE * SIZE));
+	let nx = x, ny = y, nz = z;
 	let didMove = false;
 	let stopped = false;
 	let queueBurnout = false;
 	const up = currIdx + SIZE;
-	const burnout = Math.random() < FIRE_ACTIVE_CHANCE;
-	if (startPos.y === SIZE - 1) {
+	const burnout = Math.random() < FIRE_BURNOUT_CHANCE;
+	if (y === SIZE - 1) {
 		if (burnout){
 			queueBurnout = true;
 		}
@@ -227,7 +246,7 @@ function updateFire(currIdx) {
 			if (j === 8){
 				j = 0;
 			}
-			const dx = startPos.x + diagDX[j], dy = startPos.y + 1, dz = startPos.z + diagDZ[j];
+			const dx = x + diagDX[j], dy = y + 1, dz = z + diagDZ[j];
 			if (checkValidPosition(dx, dy, dz) && grid[idx(dx, dy, dz)] === AIR){
 				nx = dx;
                 ny = dy;
@@ -250,13 +269,14 @@ function updateFire(currIdx) {
 
 	const neighbors = getNeighbors(nx, ny, nz);
 	for (let i = 0; i < neighbors.length; i++){
-		const spread = Math.random() < FIRE_ACTIVE_CHANCE;
+		const spread = Math.random() < FIRE_SPREAD_CHANCE;
 		if (spread && grid[neighbors[i]] === WOOD) {
 			grid[neighbors[i]] = FIRE;
 		}
 	}
 
 	if (queueBurnout) grid[currIdx] = AIR;
+	simChanged = true;
 }
 
 function getNeighbors(px, py, pz) {
