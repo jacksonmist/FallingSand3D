@@ -28,6 +28,7 @@ let simShouldStep = false;
 
 const SIZE = 10;
 const grid = new Uint8Array(SIZE ** 3);
+const moved = new Uint8Array(SIZE ** 3);
 const idx = (x, y, z) => x + (y * SIZE )+ (z * SIZE * SIZE);
 const gridPos = (i) => new THREE.Vector3(i % SIZE, Math.floor(i / SIZE) % SIZE, Math.floor(i / (SIZE * SIZE)));
 
@@ -48,7 +49,8 @@ grid[idx(4, 3, 4)] = SAND;
 grid[idx(4, 2, 4)] = SAND;
 grid[idx(4, 1, 4)] = SAND;
 grid[idx(4, 0, 4)] = SAND;
-grid[idx(4, 9, 5)] = STONE;
+grid[idx(4, 1, 5)] = FIRE;
+grid[idx(4, 4, 5)] = WOOD;
 
 let diagIdx = 0;
 const diagDX = [0, 1, 1, 1, 0, -1, -1, -1];
@@ -109,6 +111,7 @@ function animate(time){
 function updateSimulation(time){
 	tick++;
 	diagIdx = Math.floor(Math.random() * 8);
+	moved.fill(0);
 	for (let y = 0; y < SIZE; y++){
 		for (let x = 0; x < SIZE; x++){
 			for (let z = 0; z < SIZE; z++){
@@ -200,57 +203,61 @@ function updateStone(currIdx) {
 }
 
 function updateFire(currIdx) {
+	if (moved[currIdx]) return;
 	const startPos = gridPos(currIdx);
 	let nx = startPos.x, ny = startPos.y, nz = startPos.z;
-	let moved = false;
+	let didMove = false;
 	let stopped = false;
-	const down = currIdx - SIZE;
-	const active = Math.random() < FIRE_ACTIVE_CHANCE;
-	if (startPos.y === 0) {
-		if (active){
-			grid[currIdx] = AIR;
-			return;
+	let queueBurnout = false;
+	const up = currIdx + SIZE;
+	const burnout = Math.random() < FIRE_ACTIVE_CHANCE;
+	if (startPos.y === SIZE - 1) {
+		if (burnout){
+			queueBurnout = true;
 		}
 		stopped = true;
 	}
 
-	if (!stopped && grid[down] === AIR) {
-		ny -= 1;
-		moved = true;
+	if (!stopped && grid[up] === AIR) {
+		ny += 1;
+		didMove = true;
 	}
-	else if (!stopped && grid[down] !== AIR) {
+	else if (!stopped && grid[up] !== AIR) {
 		let j = diagIdx;
 		for (let i = 0; i < 8; i++){
 			if (j === 8){
 				j = 0;
 			}
-			const dx = startPos.x + diagDX[j], dy = startPos.y - 1, dz = startPos.z + diagDZ[j];
+			const dx = startPos.x + diagDX[j], dy = startPos.y + 1, dz = startPos.z + diagDZ[j];
 			if (checkValidPosition(dx, dy, dz) && grid[idx(dx, dy, dz)] === AIR){
 				nx = dx;
                 ny = dy;
                 nz = dz;
-				moved = true;
+				didMove = true;
 				break;
 			}
 			j++;
 		}
 	}
 
-	
-
-	if (moved) {
+	if (didMove) {
 		grid[currIdx] = AIR;
 		grid[idx(nx, ny, nz)] = FIRE;
+		moved[idx(nx, ny, nz)] = 1;
+	}
+	else if (burnout) {
+		queueBurnout = true;
 	}
 
-	if (!active) return;
-
 	const neighbors = getNeighbors(nx, ny, nz);
-	for (let i = 0; i < neighbors.length(); i++){
-		if (grid[neighbors[i]] === WOOD) {
+	for (let i = 0; i < neighbors.length; i++){
+		const spread = Math.random() < FIRE_ACTIVE_CHANCE;
+		if (spread && grid[neighbors[i]] === WOOD) {
 			grid[neighbors[i]] = FIRE;
 		}
 	}
+
+	if (queueBurnout) grid[currIdx] = AIR;
 }
 
 function getNeighbors(px, py, pz) {
