@@ -49,8 +49,7 @@ grid[idx(4, 3, 4)] = SAND;
 grid[idx(4, 2, 4)] = SAND;
 grid[idx(4, 1, 4)] = SAND;
 grid[idx(4, 0, 4)] = SAND;
-grid[idx(4, 1, 5)] = FIRE;
-grid[idx(4, 4, 5)] = WOOD;
+grid[idx(4, 9, 5)] = STONE;
 
 let diagIdx = 0;
 const diagDX = [0, 1, 1, 1, 0, -1, -1, -1];

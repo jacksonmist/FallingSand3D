@@ -266,7 +266,8 @@ export class VoxelChunk {
             return;
         }
 
-        this.voxels[i] = this.voxels[i] | (id & VoxelChunk.#BITMASK_ID);
+        //this.voxels[i] = this.voxels[i] | (id & VoxelChunk.#BITMASK_ID);
+        this.voxels[i] = (this.voxels[i] & ~VoxelChunk.#BITMASK_ID) | (id & VoxelChunk.#BITMASK_ID);
     }
 
     // TODO: Function for setting faces based on adjacent chunks
