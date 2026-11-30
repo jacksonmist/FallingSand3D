@@ -135,27 +135,27 @@ export class VoxelChunk {
         // there is empty, turn on the face.
 
         let i = oi + this.offsetX;
-        if (i < 0 || i >= this.size || this.voxels[i] === 0)
+        if (x === this.spanX - 1 || this.voxels[i] === 0)
             voxel |= VoxelChunk.#FACE_PX;
 
         i = oi - this.offsetX;
-        if (i < 0 || i >= this.size || this.voxels[i] === 0)
+        if (x === 0 || this.voxels[i] === 0)
             voxel |= VoxelChunk.#FACE_NX;
 
         i = oi + this.offsetY;
-        if (i < 0 || i >= this.size || this.voxels[i] === 0)
+        if (y === this.spanY - 1 || this.voxels[i] === 0)
             voxel |= VoxelChunk.#FACE_PY;
 
         i = oi - this.offsetY;
-        if (i < 0 || i >= this.size || this.voxels[i] === 0)
+        if (y === 0 || this.voxels[i] === 0)
             voxel |= VoxelChunk.#FACE_NY;
 
         i = oi + this.offsetZ;
-        if (i < 0 || i >= this.size || this.voxels[i] === 0)
+        if (z === this.spanZ - 1 || this.voxels[i] === 0)
             voxel |= VoxelChunk.#FACE_PZ;
 
         i = oi - this.offsetZ;
-        if (i < 0 || i >= this.size || this.voxels[i] === 0)
+        if (z === 0 || this.voxels[i] === 0)
             voxel |= VoxelChunk.#FACE_NZ;
 
         this.voxels[oi] = voxel;
