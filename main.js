@@ -15,13 +15,13 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 document.body.appendChild(renderer.domElement);
 
 const clock = new THREE.Clock();
-const tickRate = 24.0; // Amount of simulation ticks per second
+const tickRate = 60.0; // Amount of simulation ticks per second
 let accumulator = 0.0;
 let tick = 0;
 let simPaused = false;
 let simShouldStep = false;
 
-const SIZE = 50;
+const SIZE = 75;
 const MAX_LENGTH = SIZE * Math.sqrt(3);
 const grid = new Uint8Array(SIZE ** 3);
 const moved = new Uint8Array(SIZE ** 3);
@@ -55,7 +55,9 @@ const STONE = 2;
 const WOOD = 3;
 const FIRE = 4;
 const FIRE_BURNOUT_CHANCE = 0.25;
-const FIRE_SPREAD_CHANCE = 0.5
+const FIRE_SPREAD_CHANCE = 0.5;
+const WATER = 5;
+const WATER_FLOW_CHANCE = 0.4;
 
 let diagIdx = 0;
 const diagDX = [0, 1, 1, 1, 0, -1, -1, -1];
@@ -75,6 +77,7 @@ const colorSand = new THREE.Color(0.90, 0.85, 0.66);
 const colorStone = new THREE.Color(0.61, 0.61, 0.61);
 const colorWood = new THREE.Color(0.36, 0.22, 0.11);
 const colorFire = new THREE.Color(0.99, 0.43, 0.09);
+const colorWater = new THREE.Color(0.22, 0.65, 0.86);
 const colorWhite = new THREE.Color(1.0, 1.0, 1.0);
 
 function color(id) {
@@ -82,6 +85,7 @@ function color(id) {
 	if (id === STONE) return colorStone;
 	if (id === WOOD) return colorWood;
 	if (id === FIRE) return colorFire;
+	if (id === WATER) return colorWater;
     return colorWhite;
 }
 
@@ -103,6 +107,7 @@ window.addEventListener("keyup", (event) => {
 	if (event.key === String(STONE)) selectedID = STONE;
 	if (event.key === String(WOOD)) selectedID = WOOD;
 	if (event.key === String(FIRE)) selectedID = FIRE;
+	if (event.key === String(WATER)) selectedID = WATER;
 	if (event.key === "-") brushRadius = Math.max(0, brushRadius - 1);
 	if (event.key === "+") brushRadius = Math.min(SIZE / 5, brushRadius + 1);
 });
@@ -150,7 +155,6 @@ function findPaintedCell(target) {
 			Math.trunc(farPoint.z)
 			);
 			if (!checkValidPosition(candidate.x, candidate.y, candidate.z)) {
-				console.log(farPoint);
 				return false;
 			}
 		}
@@ -236,6 +240,9 @@ function updateGrains(currIdx){
 		case FIRE:
 			updateFire(currIdx);
 			break;
+		case WATER:
+			updateWater(currIdx);
+			break;
 	}
 }
 
@@ -244,14 +251,19 @@ function updateSand(currIdx){
 	const y = Math.floor(currIdx / SIZE) % SIZE;
 	const z = Math.floor(currIdx / (SIZE * SIZE));
 	let nx = x, ny = y, nz = z;
-	let moved = false;
+	let didMove = false;
 	if (y === 0) {
 		return;
 	}
 	const down = currIdx - SIZE;
-	if (grid[down] === AIR || grid[down] === FIRE){
+	if (grid[down] === WATER){
+		grid[down] = SAND;
+		grid[currIdx] = WATER;
+		moved[currIdx] = 1;
+	}
+	else if (grid[down] === AIR || grid[down] === FIRE){
 		ny -= 1;
-		moved = true;
+		didMove = true;
 	}
 	else {
 		let j = diagIdx;
@@ -264,14 +276,14 @@ function updateSand(currIdx){
 				nx = dx;
                 ny = dy;
                 nz = dz;
-				moved = true;
+				didMove = true;
 				break;
 			}
 			j++;
 		}
 	}
 
-	if (moved){
+	if (didMove){
 		grid[currIdx] = AIR;
 		grid[idx(nx, ny, nz)] = SAND;
 		simChanged = true;
@@ -364,6 +376,60 @@ function updateFire(currIdx) {
 	simChanged = true;
 }
 
+function updateWater(currIdx) {
+	if (moved[currIdx]) return;
+	const x = currIdx % SIZE;
+	const y = Math.floor(currIdx / SIZE) % SIZE;
+	const z = Math.floor(currIdx / (SIZE * SIZE));
+	let nx = x, ny = y, nz = z;
+	const flow = Math.random() < WATER_FLOW_CHANCE;
+	const down = currIdx - SIZE;
+	let didMove = false;
+
+	if (grid[down] === AIR && y !== 0){
+		ny -= 1;
+		didMove = true;
+	}
+	else{
+		let j = diagIdx;
+		for (let i = 0; i < 8; i++){
+			if (j === 8){
+				j = 0;
+			}
+			const dx = x + diagDX[j], dy = y - 1, dz = z + diagDZ[j];
+			if (checkValidPosition(dx, dy, dz) && grid[idx(dx, dy, dz)] === AIR){
+				nx = dx;
+                ny = dy;
+                nz = dz;
+				didMove = true;
+				break;
+			}
+			j++;
+		}
+	}
+
+	if (!didMove && flow){
+		const neighbors = getHorizontalNeighbors(nx, ny, nz);
+		const startIdx = Math.floor(Math.random() * neighbors.length);
+		for (let i = 0; i < neighbors.length; i++){
+			const candidate = neighbors[(startIdx + i) % neighbors.length];
+			if (grid[candidate] === AIR) {
+				nx = candidate % SIZE;
+				ny = Math.floor(candidate / SIZE) % SIZE;
+				nz = Math.floor(candidate / (SIZE * SIZE));
+				didMove = true;
+				break;
+			}
+		}
+	}
+
+	if (didMove){
+		grid[currIdx] = AIR;
+		grid[idx(nx, ny, nz)] = WATER;
+		simChanged = true;
+	}
+}
+
 function getNeighbors(px, py, pz) {
 	const neighbors = [];
 
@@ -377,6 +443,18 @@ function getNeighbors(px, py, pz) {
 		}
 	}
 
+	return neighbors;
+}
+
+function getHorizontalNeighbors(px, py, pz) {
+	const neighbors = [];
+	for (let x = -1; x < 2; x++){
+		for (let z = -1; z < 2; z++){
+			if (x === 0 && z === 0) continue;
+			const nx = px + x, nz = pz + z;
+			if (checkValidPosition(nx, py, nz)) neighbors.push(idx(nx, py, nz));
+		}
+	}
 	return neighbors;
 }
 
