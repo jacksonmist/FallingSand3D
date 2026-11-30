@@ -21,7 +21,7 @@ let tick = 0;
 let simPaused = false;
 let simShouldStep = false;
 
-const SIZE = 10;
+const SIZE = 50;
 const MAX_LENGTH = SIZE * Math.sqrt(3);
 const grid = new Uint8Array(SIZE ** 3);
 const moved = new Uint8Array(SIZE ** 3);
@@ -44,6 +44,8 @@ scene.add(new THREE.Box3Helper(bounds, 0xFFFFFF));
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 let painting = false;
+let brushRadius = 1;
+const BRUSH_DENSITY = 0.7;
 
 let selectedID = 0;
 
@@ -91,8 +93,6 @@ scene.add(chunk.mesh);
 
 renderer.setAnimationLoop(animate);
 
-grid[idx(0, 0, 0)] = SAND;
-
 // Some controls.
 window.addEventListener("keyup", (event) => {
     if (event.key === "w") voxelMat.wireframe = !voxelMat.wireframe;
@@ -103,6 +103,8 @@ window.addEventListener("keyup", (event) => {
 	if (event.key === String(STONE)) selectedID = STONE;
 	if (event.key === String(WOOD)) selectedID = WOOD;
 	if (event.key === String(FIRE)) selectedID = FIRE;
+	if (event.key === "-") brushRadius = Math.max(0, brushRadius - 1);
+	if (event.key === "+") brushRadius = Math.min(SIZE / 5, brushRadius + 1);
 });
 
 renderer.domElement.addEventListener('pointerdown', (event) => {
@@ -194,6 +196,23 @@ function updateSimulation(time){
 
 	const target = new THREE.Vector3();
 	if (painting && findPaintedCell(target)) {
+		const r = brushRadius;
+		const r2 = (r + 0.5) * (r + 0.5);
+		for (let dx = -r; dx <= r; dx++){
+			for (let dy = -r; dy <= r; dy++){
+				for (let dz = -r; dz <= r; dz++){
+					if((dx * dx) + (dy * dy) + (dz * dz) > r2) continue;
+					const x = target.x + dx, y = target.y + dy, z = target.z + dz;
+					if(!checkValidPosition(x, y, z)) continue;
+					if (Math.random() > BRUSH_DENSITY) continue;
+
+					if (selectedID === AIR || grid[idx(x, y, z)] === AIR){
+						grid[(idx(x, y, z))] = selectedID;
+						simChanged = true;
+					}
+				}
+			}
+		}
 		grid[idx(target.x, target.y, target.z)] = selectedID;
 		simChanged = true;
 	}
