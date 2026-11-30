@@ -21,7 +21,8 @@ let tick = 0;
 let simPaused = false;
 let simShouldStep = false;
 
-const SIZE = 50;
+const SIZE = 10;
+const MAX_LENGTH = SIZE * Math.sqrt(3);
 const grid = new Uint8Array(SIZE ** 3);
 const moved = new Uint8Array(SIZE ** 3);
 const idx = (x, y, z) => x + (y * SIZE )+ (z * SIZE * SIZE);
@@ -36,7 +37,15 @@ const bounds = new THREE.Box3(
 	new THREE.Vector3(SIZE / 2, SIZE / 2, SIZE / 2),
 );
 
+const boundOffsets = new THREE.Vector3((SIZE - 1) / 2, (SIZE - 1) / 2, (SIZE - 1) / 2);
+
 scene.add(new THREE.Box3Helper(bounds, 0xFFFFFF));
+
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let painting = false;
+
+let selectedID = 0;
 
 const AIR = 0;
 const SAND = 1;
@@ -45,18 +54,6 @@ const WOOD = 3;
 const FIRE = 4;
 const FIRE_BURNOUT_CHANCE = 0.25;
 const FIRE_SPREAD_CHANCE = 0.5
-
-grid[idx(4, SIZE - 1, 4)] = SAND;
-grid[idx(4, SIZE - 2, 4)] = SAND;
-grid[idx(4, 7, 4)] = SAND;
-grid[idx(4, 6, 4)] = SAND;
-grid[idx(4, 5, 4)] = SAND;
-grid[idx(4, 4, 4)] = SAND;
-grid[idx(4, 3, 4)] = SAND;
-grid[idx(4, 2, 4)] = SAND;
-grid[idx(4, 1, 4)] = SAND;
-grid[idx(4, 0, 4)] = SAND;
-grid[idx(4, 9, 5)] = STONE;
 
 let diagIdx = 0;
 const diagDX = [0, 1, 1, 1, 0, -1, -1, -1];
@@ -94,18 +91,81 @@ scene.add(chunk.mesh);
 
 renderer.setAnimationLoop(animate);
 
-// Some debug controls.
+grid[idx(0, 0, 0)] = SAND;
+
+// Some controls.
 window.addEventListener("keyup", (event) => {
     if (event.key === "w") voxelMat.wireframe = !voxelMat.wireframe;
     if (event.key === "e") simPaused = !simPaused;
     if (event.key === "s") simShouldStep = true;
+	if (event.key === String(AIR)) selectedID = AIR;
+	if (event.key === String(SAND)) selectedID = SAND;
+	if (event.key === String(STONE)) selectedID = STONE;
+	if (event.key === String(WOOD)) selectedID = WOOD;
+	if (event.key === String(FIRE)) selectedID = FIRE;
 });
 
+renderer.domElement.addEventListener('pointerdown', (event) => {
+	updatePointer(event); 
+
+	if (raycaster.ray.intersectsBox(bounds)) {
+		painting = true;
+		controls.enabled = false;
+	} 
+});
+
+renderer.domElement.addEventListener('pointermove', (event) => { if (painting) updatePointer(event); });
+renderer.domElement.addEventListener('pointerup', () => { painting = false; controls.enabled = true; });
+
+function findPaintedCell(target) {
+	raycaster.setFromCamera(pointer, camera);
+	const hitPoint = new THREE.Vector3();
+
+	if (raycaster.ray.intersectBox(bounds, hitPoint)){
+		const dir = new THREE.Vector3();
+		const farPoint = new THREE.Vector3();
+		dir.subVectors(hitPoint, camera.position).normalize();
+
+		const reverseRay = new THREE.Ray();
+
+		reverseRay.origin.copy(hitPoint).addScaledVector(dir, MAX_LENGTH);
+		reverseRay.direction.copy(dir).negate();
+		reverseRay.intersectBox(bounds, farPoint);
+
+		farPoint.add(boundOffsets);
+		const candidate = new THREE.Vector3();
+		candidate.set(
+			Math.trunc(farPoint.x), 
+			Math.trunc(farPoint.y),
+			Math.trunc(farPoint.z)
+		);
+
+		while (grid[idx(candidate.x, candidate.y, candidate.z)] !== AIR) {
+			farPoint.add(reverseRay.direction);
+			candidate.set(
+			Math.trunc(farPoint.x), 
+			Math.trunc(farPoint.y),
+			Math.trunc(farPoint.z)
+			);
+			if (!checkValidPosition(candidate.x, candidate.y, candidate.z)) {
+				console.log(farPoint);
+				return false;
+			}
+		}
+		target.copy(candidate)
+		return true;
+	};
+}
+function updatePointer(event){
+	const rect = renderer.domElement.getBoundingClientRect();
+	pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+	pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+	raycaster.setFromCamera(pointer, camera);
+}
 // VoxelChunk renderer setup end
 
 function animate(time){
     controls.update();
-
 	if (!simPaused) accumulator += clock.getDelta();
 	if (accumulator >= (1.0 / tickRate) || simShouldStep) {
 		accumulator = 0;
@@ -130,6 +190,12 @@ function updateSimulation(time){
 				}
 			}
 		}
+	}
+
+	const target = new THREE.Vector3();
+	if (painting && findPaintedCell(target)) {
+		grid[idx(target.x, target.y, target.z)] = selectedID;
+		simChanged = true;
 	}
 }
 
